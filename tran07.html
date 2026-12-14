@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>對談翻譯</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#12151c;color:#e8ecf3;font-family:-apple-system,"PingFang HK","Noto Sans TC",sans-serif}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+#bar{display:flex;gap:5px;padding:6px 8px;background:#0b0d12;align-items:center;position:relative;z-index:10}
+#bar select,#bar input{min-width:0;background:#1d222d;border:1px solid #2c3342;color:#e8ecf3;border-radius:6px;padding:6px;font-size:13px}
+#bar input{flex:1}
+#bar button{background:#2b6cff;color:#fff;border:0;border-radius:6px;padding:6px 8px;font-size:13px;white-space:nowrap}
+#mid{display:flex;justify-content:center;padding:5px;background:#0b0d12}
+#mid button{background:#d9822b;color:#fff;border:0;border-radius:20px;padding:8px 36px;font-size:16px}
+.half{flex:1;min-height:0;display:flex;flex-direction:column;border-bottom:3px solid #000}
+.half h2{font-size:14px;padding:6px 10px;display:flex;justify-content:space-between;align-items:center}
+#topH h2{background:#16345f}
+#botH h2{background:#5a2a16}
+.rec{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#0b0d12;font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;background:#555}
+.on .dot{background:#ff3b3b;animation:b 1s infinite}
+@keyframes b{50%{opacity:.25}}
+.meter{flex:1;height:12px;background:#1d222d;border-radius:6px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3ddc84,#ffd23f,#ff5a5a)}
+.body{flex:1;overflow-y:auto;padding:8px 10px;font-size:16px;line-height:1.5}
+.card{background:#1b202b;border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.en{color:#9fd0ff;font-size:18px}
+.zh{color:#ffe08a}
+.lbl{font-size:12px;color:#8a93a6;margin:6px 0 3px}
+.rep{background:#223a2c;border-radius:8px;padding:6px 10px;margin-bottom:6px;cursor:pointer}
+.rep b{color:#9dffb8;font-weight:600}
+.rep small{display:block;color:#b7c2b9}
+.hist{font-size:13px;color:#b8c0d0;border-top:1px solid #2c3342;padding:5px 0}
+.hist span{color:#7d879b}
+.msg{color:#8a93a6;font-size:14px}
+.err{color:#ff7b7b;word-break:break-all;margin-bottom:6px;font-size:13px}
+.ok{color:#7bffb2;word-break:break-all;margin-bottom:6px;font-size:13px}
+#ov{position:fixed;top:48px;left:0;right:0;bottom:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;z-index:9}
+#ov button{font-size:20px;padding:16px 28px;border:0;border-radius:12px;background:#2b6cff;color:#fff}
+</style>
+</head>
+<body>
+<div id="bar">
+  <select id="mode">
+    <option value="vertex">Cloud抵免額</option>
+    <option value="aistudio">AI Studio</option>
+  </select>
+  <input id="key" type="password" placeholder="貼上 API Key">
+  <input id="model" type="text" placeholder="模型" style="flex:.65">
+  <button id="save">儲存</button>
+  <button id="clr">清除</button>
+  <button id="test" style="background:#2bb673">測試</button>
+</div>
+
+<div class="half" id="topH">
+  <h2><span>🇬🇧 上面：對方講英文</span></h2>
+  <div class="rec" id="recT"><div class="dot"></div><span id="stT">準備中…</span><div class="meter"><i id="mT"></i></div></div>
+  <div class="body" id="topB"><div class="msg">等待英文…</div></div>
+</div>
+
+<div id="mid"><button id="pause">⏸ 暫停</button></div>
+
+<div class="half" id="botH">
+  <h2><span>🇭🇰 下面：你講廣東話</span></h2>
+  <div class="rec" id="recB"><div class="dot"></div><span id="stB">準備中…</span><div class="meter"><i id="mB"></i></div></div>
+  <div class="body" id="botB"><div class="msg">等待廣東話…</div></div>
+</div>
+
+<div id="ov"><button id="go">🎙 點一下開始錄音</button></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const keyEl=$('key'), modeEl=$('mode'), modelEl=$('model');
+modeEl.value=localStorage.getItem('gmode')||'vertex';
+keyEl.value=localStorage.getItem('gkey')||'';
+modelEl.value=localStorage.getItem('gmodel')||(modeEl.value==='vertex'?'gemini-2.5-flash':'gemini-3.6-flash');
+
+modeEl.onchange=()=>{
+  localStorage.setItem('gmode',modeEl.value);
+  if(modeEl.value==='vertex'&&modelEl.value==='gemini-3.6-flash')modelEl.value='gemini-2.5-flash';
+  if(modeEl.value==='aistudio'&&modelEl.value==='gemini-2.5-flash')modelEl.value='gemini-3.6-flash';
+  localStorage.setItem('gmodel',modelEl.value);
+};
+
+$('save').onclick=()=>{
+  localStorage.setItem('gmode',modeEl.value);
+  localStorage.setItem('gkey',keyEl.value.trim());
+  localStorage.setItem('gmodel',modelEl.value.trim());
+  keyEl.blur();
+  showMsg('✅ 已儲存設定（'+modeEl.options[modeEl.selectedIndex].text+' / '+modelEl.value+'）',true);
+};
+$('clr').onclick=()=>{$('topB').innerHTML='<div class="msg">等待英文…</div>';$('botB').innerHTML='<div class="msg">等待廣東話…</div>';hist.length=0};
+
+function getEndpoint(model){
+  return modeEl.value==='vertex'
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+}
+
+$('test').onclick=async()=>{
+  const k=keyEl.value.trim();
+  const m=modelEl.value.trim()||'gemini-2.5-flash';
+  if(!k){showMsg('❌ 請先貼上 API Key',false);return}
+  localStorage.setItem('gkey',k);
+  localStorage.setItem('gmode',modeEl.value);
+  localStorage.setItem('gmodel',m);
+  try{
+    if(modeEl.value==='aistudio'){
+      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:{'x-goog-api-key':k}});
+      const j=await r.json();
+      if(!r.ok)throw new Error(r.status+' '+(j.error&&j.error.status||'')+' | '+(j.error&&j.error.message||''));
+      const all=(j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')).map(x=>x.name.replace('models/',''));
+      const flash=all.filter(x=>/flash/.test(x));
+      if(flash.length&&!all.includes(m)){modelEl.value=flash[0];localStorage.setItem('gmodel',flash[0]);}
+    }
+    const cur=modelEl.value.trim();
+    const r2=await fetch(getEndpoint(cur),{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':k},
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:'Reply with OK'}]}]})
+    });
+    const j2=await r2.json();
+    if(!r2.ok)throw new Error(r2.status+' '+(j2.error&&j2.error.status||'')+' | '+cur+' | '+(j2.error&&j2.error.message||''));
+    showMsg('✅ 連線成功！目前模型（'+cur+'）可正常扣額使用，可以直接講話。',true);
+  }catch(e){showMsg('❌ 測試失敗：'+e.message,false)}
+};
+
+const TH=0.02, SIL=1.1, MAXSEG=15, MINVOICE=0.5;
+let floor=0.01,paused=false,ctx,proc,speaking=false,chunks=[],pre=[],voiced=0,silent=0,segLen=0,busy=false;
+const hist=[];
+let chain=Promise.resolve();
+
+function setStatus(on,txt){if(paused){on=false;txt='⏸ 已暫停（按「繼續」）'}['T','B'].forEach(k=>{$('rec'+k).classList.toggle('on',on);$('st'+k).textContent=txt})}
+function setLevel(v){const w=Math.min(100,v*600)+'%';$('mT').style.width=w;$('mB').style.width=w}
+
+async function start(){
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+    if(ctx.state!=='running'){stream.getTracks().forEach(t=>t.stop());ctx.close();throw new Error('suspended')}
+    const src=ctx.createMediaStreamSource(stream);
+    proc=ctx.createScriptProcessor(4096,1,1);
+    const mute=ctx.createGain();mute.gain.value=0;
+    src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
+    proc.onaudioprocess=onAudio;
+    $('ov').style.display='none';
+    setStatus(true,'🔴 錄音進行中…');
+  }catch(e){
+    setStatus(false,'未能錄音');
+    $('ov').style.display='flex';
+  }
+}
+$('go').onclick=start;
+$('pause').onclick=()=>{
+  paused=!paused;
+  const b=$('pause');
+  if(paused){speaking=false;chunks=[];pre=[];speechSynthesis.cancel();busy=false;b.textContent='▶ 繼續';b.style.background='#2bb673';setStatus(false,'')}
+  else{b.textContent='⏸ 暫停';b.style.background='#d9822b';setStatus(true,'🔴 錄音進行中…')}
+};
+
+function onAudio(e){
+  const d=new Float32Array(e.inputBuffer.getChannelData(0));
+  const dur=d.length/ctx.sampleRate;
+  let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];
+  const rms=Math.sqrt(s/d.length);
+  if(paused){setLevel(0);return}
+  setLevel(rms);
+  if(busy){return}
+  const thr=Math.max(TH,floor*2.5);
+  const loud=speaking?rms>thr*0.7:rms>thr;
+  if(!speaking&&!loud)floor=floor*0.97+rms*0.03;
+  if(loud){
+    if(!speaking){speaking=true;chunks=pre.slice();segLen=0;voiced=0;silent=0}
+    voiced+=dur;silent=0;chunks.push(d);segLen+=dur;
+    setStatus(true,'🔴 聽緊…');
+  }else if(speaking){
+    chunks.push(d);segLen+=dur;silent+=dur;
+    if(silent>=SIL)finish();
+  }else{
+    pre.push(d);if(pre.length>2)pre.shift();
+  }
+  if(speaking&&segLen>=MAXSEG)finish();
+}
+
+function finish(){
+  const c=chunks,v=voiced,sr=ctx.sampleRate;
+  speaking=false;chunks=[];pre=[];
+  setStatus(true,'🔴 錄音進行中…');
+  if(v<MINVOICE)return;
+  const wav=toWav(c,sr);
+  chain=chain.then(()=>handle(wav)).catch(()=>{});
+}
+
+function toWav(arr,sr){
+  let n=0;arr.forEach(a=>n+=a.length);
+  const all=new Float32Array(n);let o=0;arr.forEach(a=>{all.set(a,o);o+=a.length});
+  const r=sr/16000,m=Math.floor(n/r),pcm=new Int16Array(m);
+  for(let i=0;i<m;i++){
+    const a=Math.floor(i*r),b=Math.min(n,Math.floor((i+1)*r));
+    let t=0;for(let j=a;j<b;j++)t+=all[j];
+    const x=Math.max(-1,Math.min(1,t/Math.max(1,b-a)));
+    pcm[i]=x<0?x*0x8000:x*0x7fff;
+  }
+  const buf=new ArrayBuffer(44+m*2),dv=new DataView(buf);
+  const w=(p,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(p+i,s.charCodeAt(i))};
+  w(0,'RIFF');dv.setUint32(4,36+m*2,true);w(8,'WAVE');w(12,'fmt ');
+  dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);
+  dv.setUint32(24,16000,true);dv.setUint32(28,32000,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);
+  w(36,'data');dv.setUint32(40,m*2,true);
+  new Int16Array(buf,44).set(pcm);
+  let bin='';const u=new Uint8Array(buf);
+  for(let i=0;i<u.length;i+=0x8000)bin+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));
+  return btoa(bin);
+}
+
+const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+async function handle(b64){
+  const key=keyEl.value.trim();
+  const MODEL=modelEl.value.trim()||'gemini-2.5-flash';
+  if(!key){showMsg('請先輸入並儲存 API Key',false);return}
+  setStatus(true,'⏳ 翻譯中…（仍在錄音）');
+  const ctxTxt=hist.slice(0,3).reverse().map(h=>(h.lang==='en'?'Other: ':'Me: ')+h.text).join('\n');
+  const prompt=`You are a live interpreter between an English speaker and a Hong Kong Cantonese speaker.
+Listen to the audio. Decide the spoken language:
+- "en" = English
+- "yue" = Chinese (Hong Kong Cantonese, or Mandarin)
+- "none" = silence, noise, or unintelligible
+Return ONLY JSON:
+{"lang":"en|yue|none","text":"transcript in original language (Traditional Chinese if Chinese)","zh":"Traditional Chinese translation (only if lang=en, Hong Kong style written Chinese)","en":"natural English translation (only if lang=yue)","replies":[{"en":"short natural English reply","zh":"Traditional Chinese meaning"}]}
+If lang=en give 4 different best English replies (polite, short, suit the situation, e.g. agree / decline / ask to repeat / ask a question). Otherwise replies=[].
+Recent conversation for context:
+${ctxTxt||'(none)'}`;
+  try{
+    const r=await fetch(getEndpoint(MODEL),{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt},{inlineData:{mimeType:'audio/wav',data:b64}}]}],
+        generationConfig:{responseMimeType:'application/json'}})});
+    const j=await r.json();
+    if(!r.ok)throw new Error(r.status+' '+(j.error&&j.error.status||'')+' | '+MODEL+' | '+(j.error&&j.error.message||''));
+    const t=j.candidates[0].content.parts.map(p=>p.text||'').join('');
+    const o=JSON.parse(t.replace(/```json|```/g,'').trim());
+    render(o);
+  }catch(e){showMsg('錯誤：'+e.message,false)}
+  setStatus(true,'🔴 錄音進行中…');
+}
+
+function showMsg(m,ok){
+  const el=document.createElement('div');el.className='msg '+(ok?'ok':'err');el.textContent=m;
+  $('topB').prepend(el);setTimeout(()=>el.remove(),25000);
+}
+
+function say(t,l){
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);u.lang=l;
+  busy=true;speaking=false;chunks=[];
+  u.onend=u.onerror=()=>{setTimeout(()=>{busy=false},400)};
+  speechSynthesis.speak(u);
+}
+
+function render(o){
+  if(!o||o.lang==='none'||!o.text)return;
+  const time=new Date().toLocaleTimeString('zh-HK',{hour12:false,hour:'2-digit',minute:'2-digit'});
+  if(o.lang==='en'){
+    hist.unshift({lang:'en',text:o.text,tr:o.zh,time});
+    let h=`<div class="card"><div class="lbl">對方講（英文）</div><div class="en">${esc(o.text)}</div>
+      <div class="lbl">中文翻譯</div><div class="zh">${esc(o.zh)}</div></div>
+      <div class="lbl">建議英文回應（點擊可朗讀）</div>`;
+    (o.replies||[]).forEach((r,i)=>{h+=`<div class="rep" data-i="${i}"><b>${esc(r.en)}</b><small>${esc(r.zh)}</small></div>`});
+    h+=renderHist();
+    $('topB').innerHTML=h;
+    $('topB').querySelectorAll('.rep').forEach(el=>{el.onclick=()=>say(o.replies[el.dataset.i].en,'en-US')});
+    $('topB').scrollTop=0;
+  }else{
+    hist.unshift({lang:'yue',text:o.text,tr:o.en,time});
+    $('botB').innerHTML=`<div class="card"><div class="lbl">你講（廣東話）</div><div class="zh">${esc(o.text)}</div>
+      <div class="lbl">English（點擊朗讀）</div><div class="en" id="enOut" style="cursor:pointer">${esc(o.en)}</div></div>`;
+    $('enOut').onclick=()=>say(o.en,'en-US');
+    const top=$('topB');
+    const old=top.querySelector('.histbox');
+    if(old)old.outerHTML=renderHist();
+  }
+  hist.length=Math.min(hist.length,4);
+}
+
+function renderHist(){
+  const items=hist.slice(1,4);
+  let h='<div class="histbox"><div class="lbl">上 3 次對話紀錄</div>';
+  if(!items.length)h+='<div class="msg">暫時沒有</div>';
+  items.forEach(x=>{h+=`<div class="hist"><span>${x.time} ${x.lang==='en'?'對方':'我'}</span><br>${esc(x.text)}<br><span>${esc(x.tr)}</span></div>`});
+  return h+'</div>';
+}
+
+start();
+</script>
+</body>
+</html>
